@@ -4,3 +4,5 @@ __pycache__/
 data/*.db
 data/*.db-journal
 .streamlit/
+.pytest_cache/
+data/*.json

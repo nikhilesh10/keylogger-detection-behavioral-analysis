@@ -1,9 +1,9 @@
 from typing import Dict, List, Tuple
 
 INDICATOR_METADATA: Dict[str, Dict[str, str]] = {
-    "USER32_HOOK_CAPABLE": {
-        "technique": "T1056.001 - Input Capture: Keylogging",
-        "step": "Inspect loaded modules of the PID using Process Explorer/RAMMap to verify if WH_KEYBOARD_LL hooks are registered via user32.dll.",
+    "USER32_CONTEXT_LOADED": {
+        "technique": "T1056.001 - Input Capture: Keylogging (Weak Context)",
+        "step": "Note that user32.dll is loaded by most GUI processes; corroborate with hooking APIs, path anomalies, or persistence before escalating.",
     },
     "SUSPICIOUS_EXECUTION_PATH": {
         "technique": "T1204.002 - User Execution: Malicious File",
@@ -33,9 +33,9 @@ INDICATOR_METADATA: Dict[str, Dict[str, str]] = {
         "technique": "T1074.001 - Data Staged: Local Data Staging",
         "step": "Inspect newly created .log/.txt/.dat files in %TEMP% or %APPDATA% for captured keystroke buffers or window titles.",
     },
-    "OUTBOUND_C2_CONNECTION": {
+    "SUSPICIOUS_OUTBOUND_CONNECTION": {
         "technique": "T1041 - Exfiltration Over C2 Channel",
-        "step": "Review destination IP/domain and port in Sysmon Event ID 3; block malicious C2 endpoints at the host firewall.",
+        "step": "Review destination IP, port, and process identity in Sysmon Event ID 3; check reputation before blocking at the host firewall.",
     },
 }
 
