@@ -104,16 +104,16 @@ class BehavioralAnalyzer:
         task_name = details.get("TaskName") or event.get("process_name") or "ScheduledTask"
         task_content = (details.get("TaskContent") or "").lower()
 
-        indicators = ["SCHEDULED_TASK_PERSISTENCE"]
         has_suspicious_path = any(frag in task_content for frag in SUSPICIOUS_PATH_FRAGMENTS)
         has_suspicious_exec = any(kw in task_content for kw in SUSPICIOUS_TASK_KEYWORDS)
 
-        if has_suspicious_path:
-            indicators.append("SUSPICIOUS_EXECUTION_PATH")
-
-        # Ignore routine vendor/OS tasks unless they target user-writable paths or script hosts
+        # Filter routine tasks before assigning persistence indicators
         if not (has_suspicious_path or has_suspicious_exec):
             return
+
+        indicators: List[str] = ["SCHEDULED_TASK_PERSISTENCE"]
+        if has_suspicious_path:
+            indicators.append("SUSPICIOUS_EXECUTION_PATH")
 
         sorted_inds = sorted(indicators)
         sig_key = f"TASK:{task_name.lower()}:{','.join(sorted_inds)}"
@@ -121,7 +121,7 @@ class BehavioralAnalyzer:
             return
 
         score = sum(INDICATOR_WEIGHTS.get(i, 10) for i in sorted_inds)
-        if score < RISK_THRESHOLDS["MEDIUM"] and not has_suspicious_path:
+        if score < RISK_THRESHOLDS["MEDIUM"]:
             return
 
         self._alerted_signatures.add(sig_key)

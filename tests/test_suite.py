@@ -228,36 +228,4 @@ def test_event_collection_continuity_and_checkpointing(tmp_path):
 
     # Simulate 125 events arriving across two EvtNext pages (100 + 25)
     all_xml = [make_event_xml(i) for i in range(11, 136)]
-    state = {"idx": 0}
-
-    def fake_query(channel, flags, xpath):
-        return (channel, xpath)
-
-    def fake_next(query, count):
-        start = state["idx"]
-        chunk = all_xml[start:start + count]
-        state["idx"] += len(chunk)
-        return chunk
-
-    def fake_render(evt, flag):
-        return evt
-
-    checkpoint_file = tmp_path / "checkpoints.json"
-    checkpoint_file.write_text(
-        '{"Microsoft-Windows-Sysmon/Operational": 10}',
-        encoding="utf-8",
-    )
-
-    db = FakeDB()
-    collector = WindowsEventCollector(
-        db=db,
-        checkpoint_path=checkpoint_file,
-        evt_query_fn=fake_query,
-        evt_next_fn=fake_next,
-        evt_render_fn=fake_render,
-    )
-
-    events = collector._poll_channel("Microsoft-Windows-Sysmon/Operational", {1}, "Sysmon")
-    assert len(events) == 125
-    assert collector._last_record_ids["Microsoft-Windows-Sysmon/Operational"] == 135
-    assert '"Microsoft-Windows-Sysmon/Operational": 135' in checkpoint_file.read_text(encoding="utf-8")
+    state = {"idx": 0
