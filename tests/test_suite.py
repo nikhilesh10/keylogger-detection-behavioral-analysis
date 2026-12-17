@@ -228,4 +228,116 @@ def test_event_collection_continuity_and_checkpointing(tmp_path):
 
     # Simulate 125 events arriving across two EvtNext pages (100 + 25)
     all_xml = [make_event_xml(i) for i in range(11, 136)]
-    state = {"idx": 0
+    state = {"idx": 0}
+
+    def fake_query(channel, flags, xpath):
+        return (channel, xpath)
+
+    def fake_next(query, count):
+        start = state["idx"]
+        chunk = all_xml[start:start + count]
+        state["idx"] += len(chunk)
+        return chunk
+
+    def fake_render(evt, flag):
+        return evt
+
+    checkpoint_file = tmp_path / "checkpoints.json"
+    checkpoint_file.write_text(
+        '{"Microsoft-Windows-Sysmon/Operational": 10}',
+        encoding="utf-8",
+    )
+
+    db = FakeDB()
+    collector = WindowsEventCollector(
+        db=db,
+        checkpoint_path=checkpoint_file,
+        evt_query_fn=fake_query,
+        evt_next_fn=fake_next,
+        evt_render_fn=fake_render,
+    )
+
+    events = collector._poll_channel("Microsoft-Windows-Sysmon/Operational", {1}, "Sysmon")
+    assert len(events) == 125
+    assert collector._last_record_ids["Microsoft-Windows-Sysmon/Operational"] == 135
+    assert '"Microsoft-Windows-Sysmon/Operational": 135' in checkpoint_file.read_text(encoding="utf-8")
+
+
+def test_routine_scheduled_task_no_alert():
+    db = FakeDB()
+    analyzer = BehavioralAnalyzer(db=db, yara_scanner=FakeYaraScanner())
+    analyzer.ingest_telemetry_event({
+        "source": "SecurityLog",
+        "event_id": 4698,
+        "process_id": None,
+        "process_name": "VendorUpdater",
+        "details": {
+            "TaskName": r"\VendorUpdater",
+            "TaskContent": r"<Command>C:\Program Files\Vendor\updater.exe</Command>",
+        },
+    })
+    assert db.alerts == []
+
+
+def test_duplicate_event_no_duplicate_alert():
+    db = FakeDB()
+    analyzer = BehavioralAnalyzer(db=db, yara_scanner=FakeYaraScanner())
+    event = {
+        "source": "SecurityLog",
+        "event_id": 4698,
+        "process_id": None,
+        "process_name": "StealthUpdater",
+        "details": {
+            "TaskName": r"\StealthUpdater",
+            "TaskContent": r"<Command>powershell.exe</Command><Arguments>C:\Users\Test\AppData\Local\Temp\run.ps1</Arguments>",
+        },
+    }
+    analyzer.ingest_telemetry_event(event)
+    analyzer.ingest_telemetry_event(event)
+    assert len(db.alerts) == 1
+
+
+def test_event_insert_failure_does_not_skip_checkpoint(tmp_path):
+    class FailingDB(FakeDB):
+        def insert_event(self, **kwargs) -> None:
+            if kwargs.get("process_id") == 12:
+                raise RuntimeError("Simulated SQLite write failure")
+            super().insert_event(**kwargs)
+
+    def make_xml(rec_id: int) -> str:
+        return f"""<Event xmlns="http://schemas.microsoft.com/win/2004/08/events/event">
+          <System>
+            <EventID>1</EventID>
+            <EventRecordID>{rec_id}</EventRecordID>
+            <TimeCreated SystemTime="2026-12-17T05:00:00.000Z" />
+          </System>
+          <EventData>
+            <Data Name="ProcessId">{rec_id}</Data>
+            <Data Name="Image">C:\\Temp\\app_{rec_id}.exe</Data>
+          </EventData>
+        </Event>"""
+
+    all_xml = [make_xml(11), make_xml(12), make_xml(13)]
+    state = {"idx": 0}
+
+    def fake_next(query, count):
+        chunk = all_xml[state["idx"]:state["idx"] + count]
+        state["idx"] += len(chunk)
+        return chunk
+
+    checkpoint_file = tmp_path / "checkpoints.json"
+    checkpoint_file.write_text('{"Microsoft-Windows-Sysmon/Operational": 10}', encoding="utf-8")
+
+    db = FailingDB()
+    collector = WindowsEventCollector(
+        db=db,
+        checkpoint_path=checkpoint_file,
+        evt_query_fn=lambda ch, fl, xp: (ch, xp),
+        evt_next_fn=fake_next,
+        evt_render_fn=lambda evt, flag: evt,
+    )
+
+    events = collector._poll_channel("Microsoft-Windows-Sysmon/Operational", {1}, "Sysmon")
+    assert len(events) == 1  # Only record 11 succeeded
+    assert collector._last_record_ids["Microsoft-Windows-Sysmon/Operational"] == 11
+    assert '"Microsoft-Windows-Sysmon/Operational": 11' in checkpoint_file.read_text(encoding="utf-8")
